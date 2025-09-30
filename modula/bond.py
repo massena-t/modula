@@ -22,6 +22,34 @@ class GeLU(Bond):
     def forward(self, x, w):
         return jax.nn.gelu(x) / 1.1289  # 1.1289 is the max derivative of gelu(x)
 
+
+class GroupSort2(Bond):
+    """GroupSort2 activation function from Anil et al., 2019. 
+    (https://arxiv.org/pdf/1811.05381)
+    """
+    def __init__(self, axis=-1):
+        super().__init__()
+        self.smooth = False
+        self.sensitivity = 1
+        self.axis = int(axis)
+
+    def _check(self, x):
+        # Check that causality, dimension and channel conditions are met
+        ax = self.axis if self.axis >= 0 else x.ndim + self.axis
+        if x.ndim == 3 and ax != x.ndim - 1:
+            raise ValueError("For (B,T,C) use axis=-1 (channels).")
+        if x.ndim == 4 and ax not in (1, x.ndim - 1):
+            raise ValueError("For images use channel axis (1 for NCHW or -1 for NHWC).")
+        C = x.shape[self.axis]
+        if C % 2 != 0:
+            raise ValueError(f"GroupSort2 requires an even channel count on axis {self.axis}, got {C}.")
+
+    def forward(self, x, w):
+        self._check(x)
+        a, b = jnp.split(x, 2, axis=self.axis)
+        return jnp.concatenate([jnp.minimum(a, b), jnp.maximum(a, b)], axis=self.axis)
+
+
 class SplitIntoHeads(Bond):
     """Reshapes an input to have heads.
 
